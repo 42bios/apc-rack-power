@@ -9,8 +9,10 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.components.device_automation import DeviceAutomationType
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_capture_events,
@@ -72,6 +74,18 @@ async def test_rename_outlet(hass: HomeAssistant, agent: FakeAgent) -> None:
     assert _state(hass, "text.pdu_outlet_3_name") == "Server"
     assert hass.states.get("switch.pdu_outlet_3").attributes["friendly_name"] == "PDU Server"
     assert hass.states.get("button.pdu_outlet_3_reboot").attributes["friendly_name"] == "PDU Server reboot"
+
+
+async def test_outlet_name_allows_plain_characters_only(hass: HomeAssistant, agent: FakeAgent) -> None:
+    """Characters the card cannot store are refused instead of being written garbled."""
+    agent.use("pdu")
+    await _setup(hass, make_entry("PDU", host="192.0.2.11"))
+    for name in ("K\u00fcche", "Rack \u20ac"):
+        with pytest.raises((ValueError, HomeAssistantError)):
+            await hass.services.async_call(
+                "text", "set_value", {"entity_id": "text.pdu_outlet_3_name", "value": name}, blocking=True
+            )
+    assert agent.writes == []
 
 
 async def test_outlet_and_phase_settings(hass: HomeAssistant, agent: FakeAgent) -> None:

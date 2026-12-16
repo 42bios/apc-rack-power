@@ -5,14 +5,20 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
+from pysnmp.hlapi.v3arch.asyncio import Integer32, OctetString, TimeTicks
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
 
 from custom_components.apc_rack_power.const import DOMAIN
-from custom_components.apc_rack_power.snmp_client import ApcSnmpAuthError, ApcSnmpError
+from custom_components.apc_rack_power.snmp_client import (
+    ApcSnmpAuthError,
+    ApcSnmpError,
+    ApcSnmpValueError,
+    _encode,
+)
 
 from .conftest import FakeAgent, make_entry
 
@@ -279,3 +285,60 @@ async def test_set_oid_service_types(hass: HomeAssistant, agent: FakeAgent) -> N
 
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(DOMAIN, "set_oid", {**call, "value": "abc"}, blocking=True)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"value": 2**31},
+        {"value": -(2**31) - 1},
+        {"value": 2.5},
+        {"value": "-1", "type": "timeticks"},
+        {"value": 2**32, "type": "timeticks"},
+        {"value": "Rack \u20ac", "type": "text"},
+        {"value": 1, "oid": "sysName.0"},
+        {"value": 1, "oid": "1"},
+    ],
+)
+async def test_set_oid_rejects_invalid_values(hass: HomeAssistant, agent: FakeAgent, data: dict) -> None:
+    """Values the SNMP type cannot hold and malformed OIDs are refused before anything is sent."""
+    agent.use("ups")
+    entry = make_entry("UPS")
+    await _setup(hass, entry)
+    call = {"entry_id": entry.entry_id, "oid": "1.3.6.1.4.1.318.9.9.9.0", **data}
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, "set_oid", call, blocking=True)
+    assert agent.writes == []
+
+
+async def test_set_oid_accepts_range_limits(hass: HomeAssistant, agent: FakeAgent) -> None:
+    agent.use("ups")
+    entry = make_entry("UPS")
+    await _setup(hass, entry)
+    oid = "1.3.6.1.4.1.318.9.9.9.0"
+    call = {"entry_id": entry.entry_id, "oid": f" {oid} "}
+    await hass.services.async_call(DOMAIN, "set_oid", {**call, "value": -(2**31)}, blocking=True)
+    await hass.services.async_call(DOMAIN, "set_oid", {**call, "value": 4.0}, blocking=True)
+    await hass.services.async_call(DOMAIN, "set_oid", {**call, "value": 2**32 - 1, "type": "timeticks"}, blocking=True)
+    await hass.services.async_call(DOMAIN, "set_oid", {**call, "value": "K\u00fcche", "type": "text"}, blocking=True)
+    assert agent.writes == [(oid, -(2**31)), (oid, 4), (oid, 2**32 - 1), (oid, "K\u00fcche")]
+
+
+async def test_invalid_value_is_no_device_problem(hass: HomeAssistant, agent: FakeAgent) -> None:
+    """A value the SNMP type cannot hold is reported to the caller without a repair issue."""
+    agent.use("ups")
+    entry = make_entry("UPS")
+    await _setup(hass, entry)
+    agent.set_error = ApcSnmpValueError("bad value")
+    with pytest.raises(ServiceValidationError):
+        await entry.runtime_data.async_write("1.3.6.1.4.1.318.9.9.9.0", 1)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"write_failed_{entry.entry_id}") is None
+
+
+@pytest.mark.parametrize(
+    ("syntax", "value"),
+    [(Integer32, 2**31), (TimeTicks, -1), (OctetString, "Rack \u20ac")],
+)
+def test_encode_wraps_asn1_errors(syntax: type, value: object) -> None:
+    with pytest.raises(ApcSnmpValueError):
+        _encode(syntax, value)

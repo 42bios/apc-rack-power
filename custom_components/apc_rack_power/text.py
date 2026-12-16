@@ -17,6 +17,8 @@ from .entity import ApcControlEntity, add_entities_when_found
 
 PARALLEL_UPDATES = 1
 
+NAME_PATTERN = r"^[ -~]*$"
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -43,6 +45,8 @@ class ApcOutletNameText(ApcControlEntity, TextEntity):
     def __init__(self, coordinator: ApcCoordinator, control: ControlPoint) -> None:
         super().__init__(coordinator, f"{control.uid}_name", control)
         self._attr_native_max = control.name_max_length
+        # Cards store names as plain bytes; other characters are shown garbled or rejected
+        self._attr_pattern = NAME_PATTERN
 
     @property
     def native_value(self) -> str | None:
