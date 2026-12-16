@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import contextlib
 from dataclasses import dataclass
 import logging
 import socket
@@ -81,10 +82,17 @@ class TrapServer:
         except OSError:
             sock.close()
             raise
-        self._engine = await hass.async_add_executor_job(_create_engine)
-        self._transport = udp.UdpAsyncioTransport().open_server_mode(sock=sock)
-        config.add_transport(self._engine, udp.DOMAIN_NAME, self._transport)
-        ntfrcv.NotificationReceiver(self._engine, self._on_notification)
+        try:
+            self._engine = await hass.async_add_executor_job(_create_engine)
+            self._transport = udp.UdpAsyncioTransport().open_server_mode(sock=sock)
+            config.add_transport(self._engine, udp.DOMAIN_NAME, self._transport)
+            ntfrcv.NotificationReceiver(self._engine, self._on_notification)
+        except BaseException:
+            # Release the port, otherwise it stays blocked until a restart
+            with contextlib.suppress(Exception):
+                self.stop()
+            sock.close()
+            raise
 
     def stop(self) -> None:
         if self._engine is not None:

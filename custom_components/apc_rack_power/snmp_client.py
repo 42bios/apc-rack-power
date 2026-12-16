@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.singleton import singleton
+from pyasn1.error import PyAsn1Error
 from pyasn1.type import univ
 from pysnmp.hlapi.v3arch.asyncio import (
     CommunityData,
@@ -100,6 +101,10 @@ class ApcSnmpAuthError(ApcSnmpError):
     """Raised when the device rejects the SNMPv3 credentials."""
 
 
+class ApcSnmpValueError(ApcSnmpError):
+    """Raised when a value cannot be encoded for SNMP (out of range, bad characters)."""
+
+
 @dataclass(slots=True, frozen=True)
 class SnmpCredentials:
     """Credentials for one device."""
@@ -156,6 +161,14 @@ def convert_value(value: Any) -> Any:
         # Binary values (e.g. MAC addresses) that happen to be valid UTF-8
         return text if all(c.isprintable() or c in "\t\r\n" for c in text) else "0x" + raw.hex()
     return value.prettyPrint() if hasattr(value, "prettyPrint") else value
+
+
+def _encode(syntax: Any, value: Any) -> Any:
+    """Build an SNMP value; a value the type cannot hold raises ApcSnmpValueError."""
+    try:
+        return syntax(value)
+    except (PyAsn1Error, UnicodeError) as err:
+        raise ApcSnmpValueError(f"{value!r} is not a valid {syntax.__name__} value") from err
 
 
 def _normalize(oid: str) -> str:
@@ -325,15 +338,15 @@ class ApcSnmpClient:
 
     async def set_integer(self, oid: str, value: int) -> None:
         """Write an integer value."""
-        await self._set(oid, Integer32(int(value)))
+        await self._set(oid, _encode(Integer32, int(value)))
 
     async def set_text(self, oid: str, value: str) -> None:
         """Write a text value."""
-        await self._set(oid, OctetString(value))
+        await self._set(oid, _encode(OctetString, value))
 
     async def set_timeticks(self, oid: str, ticks: int) -> None:
         """Write a time value in hundredths of a second."""
-        await self._set(oid, TimeTicks(int(ticks)))
+        await self._set(oid, _encode(TimeTicks, int(ticks)))
 
     async def _set(self, oid: str, value: Any) -> None:
         target = await self._get_target()

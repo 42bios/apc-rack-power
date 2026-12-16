@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 import socket
 from typing import Any
+from unittest.mock import patch
 
 from homeassistant.core import Event, HomeAssistant
 from pysnmp.hlapi.v3arch.asyncio import (
@@ -174,3 +175,18 @@ async def test_concurrent_registration_shares_one_server(hass: HomeAssistant, so
     assert list(servers) == [port]
     unregister[-1]()
     assert servers == {}
+
+
+async def test_failed_start_releases_port(hass: HomeAssistant, socket_enabled: None) -> None:
+    """If the SNMP engine cannot be created, the port is free again for the next attempt."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = TrapServer(port)
+    with (
+        patch("custom_components.apc_rack_power.traps._create_engine", side_effect=RuntimeError("boom")),
+        pytest.raises(RuntimeError),
+    ):
+        await server.async_start(hass, "127.0.0.1")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as again:
+        again.bind(("127.0.0.1", port))

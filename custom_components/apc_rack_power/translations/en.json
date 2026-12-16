@@ -654,6 +654,9 @@
     "unknown_control": {
       "message": "No outlet or outlet group with uid {control_uid}."
     },
+    "invalid_value": {
+      "message": "The value cannot be written: {error}"
+    },
     "not_writable": {
       "message": "This setting cannot be changed on this device."
     }
