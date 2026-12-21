@@ -59,23 +59,39 @@ type ApcConfigEntry = ConfigEntry[ApcCoordinator]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 SET_OID_TYPES = ["integer", "text", "timeticks"]
+# Value ranges of Integer32 and TimeTicks (RFC 2578)
+SET_OID_RANGES = {"integer": (-(2**31), 2**31 - 1), "timeticks": (0, 2**32 - 1)}
+OID_PATTERN = r"^\.?\d+(\.\d+)+$"
 
 
 def _coerce_set_oid_value(data: dict[str, Any]) -> dict[str, Any]:
-    """Text is written as given; the other types need a whole number."""
-    if data["type"] == "text":
-        return {**data, "value": str(data["value"])}
+    """Text is written as given; the other types need a whole number in range."""
+    value_type = data["type"]
+    value = data["value"]
+    if value_type == "text":
+        text = str(value)
+        try:
+            text.encode("iso-8859-1")
+        except UnicodeEncodeError as err:
+            raise vol.Invalid("text contains characters that SNMP cannot transmit", path=["value"]) from err
+        return {**data, "value": text}
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise vol.Invalid(f"value must be a whole number for type {value_type}", path=["value"])
     try:
-        return {**data, "value": int(data["value"])}
+        number = int(value)
     except (TypeError, ValueError) as err:
-        raise vol.Invalid(f"value must be an integer for type {data['type']}", path=["value"]) from err
+        raise vol.Invalid(f"value must be a whole number for type {value_type}", path=["value"]) from err
+    low, high = SET_OID_RANGES[value_type]
+    if not low <= number <= high:
+        raise vol.Invalid(f"value must be between {low} and {high} for type {value_type}", path=["value"])
+    return {**data, "value": number}
 
 
 SET_OID_SCHEMA = vol.All(
     vol.Schema(
         {
             vol.Required("entry_id"): cv.string,
-            vol.Required("oid"): cv.string,
+            vol.Required("oid"): vol.All(cv.string, vol.Strip, vol.Match(OID_PATTERN, msg="invalid OID")),
             vol.Required("value"): vol.Any(int, float, cv.string),
             vol.Optional("type", default="integer"): vol.In(SET_OID_TYPES),
         }

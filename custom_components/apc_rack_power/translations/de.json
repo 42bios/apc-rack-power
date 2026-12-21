@@ -654,6 +654,9 @@
     "unknown_control": {
       "message": "Keine Steckdose oder Ausgangsgruppe mit der uid {control_uid}."
     },
+    "invalid_value": {
+      "message": "Der Wert kann nicht geschrieben werden: {error}"
+    },
     "not_writable": {
       "message": "Diese Einstellung lässt sich an diesem Gerät nicht ändern."
     }

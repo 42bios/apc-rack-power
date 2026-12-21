@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -40,7 +40,7 @@ from .device_profile import (
     kind_matches,
     parse_flags,
 )
-from .snmp_client import ApcSnmpAuthError, ApcSnmpClient, ApcSnmpError, async_read_mac
+from .snmp_client import ApcSnmpAuthError, ApcSnmpClient, ApcSnmpError, ApcSnmpValueError, async_read_mac
 from .traps import OID_ENGINE_ID, engine_id_bytes
 
 if TYPE_CHECKING:
@@ -473,6 +473,13 @@ class ApcCoordinator(DataUpdateCoordinator[ApcSnapshot]):
                 await self.client.set_timeticks(oid, int(value))
             else:
                 await self.client.set_integer(oid, int(value))
+        except ApcSnmpValueError as err:
+            # The value was wrong, not the device: no repair issue
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_value",
+                translation_placeholders={"error": str(err)},
+            ) from err
         except ApcSnmpError as err:
             ir.async_create_issue(
                 self.hass,
