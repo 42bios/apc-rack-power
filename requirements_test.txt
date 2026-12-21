@@ -1,2 +1,3 @@
 pytest-homeassistant-custom-component
 pysnmp>=7.1.17
+habluetooth<10  # 10.x dropped util.recover_adapter, which the HA test fixtures patch
