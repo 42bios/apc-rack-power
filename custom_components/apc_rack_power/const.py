@@ -152,7 +152,8 @@ METRICS: tuple[MetricDef, ...] = (
     _m("ups_output_frequency", (f"{_RFC}.4.2.0", 0.1), (f"{_UPS}.4.3.2.0", 0.1), f"{_UPS}.4.2.2.0", precision=1),
     _m("ups_output_voltage", f"{_RFC}.4.4.1.2.1", (f"{_UPS}.4.3.1.0", 0.1), f"{_UPS}.4.2.1.0", precision=1),
     _m("ups_output_current", (f"{_RFC}.4.4.1.3.1", 0.1), (f"{_UPS}.4.3.4.0", 0.1), f"{_UPS}.4.2.4.0", precision=1),
-    _m("ups_output_power", f"{_RFC}.4.4.1.4.1", f"{_UPS}.4.2.8.0"),
+    # PowerNet first: some cards answer a constant 0 W in the UPS-MIB (AP9630 in an SMX1500)
+    _m("ups_output_power", f"{_UPS}.4.2.8.0", f"{_RFC}.4.4.1.4.1"),
     _m("ups_output_apparent_power", f"{_UPS}.4.2.9.0"),
     _m("ups_output_load", f"{_RFC}.4.4.1.5.1", (f"{_UPS}.4.3.3.0", 0.1), f"{_UPS}.4.2.3.0", precision=1),
     _m("ups_output_energy", (f"{_UPS}.4.3.6.0", 0.01), precision=2),

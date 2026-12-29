@@ -342,3 +342,22 @@ async def test_invalid_value_is_no_device_problem(hass: HomeAssistant, agent: Fa
 def test_encode_wraps_asn1_errors(syntax: type, value: object) -> None:
     with pytest.raises(ApcSnmpValueError):
         _encode(syntax, value)
+
+
+async def test_output_power_prefers_powernet(hass: HomeAssistant, agent: FakeAgent) -> None:
+    """Some cards answer 0 W in the UPS-MIB although the PowerNet-MIB has the real value."""
+    agent.use("ups")
+    agent.values["1.3.6.1.2.1.33.1.4.4.1.4.1"] = 0
+    agent.values["1.3.6.1.4.1.318.1.1.1.4.2.8.0"] = 120
+    await _setup(hass, make_entry())
+    assert _state(hass, "sensor.ups_output_power") == "120"
+
+
+@pytest.mark.parametrize("powernet", [None, -1])
+async def test_output_power_falls_back_to_ups_mib(hass: HomeAssistant, agent: FakeAgent, powernet: int | None) -> None:
+    """Without a PowerNet value the UPS-MIB value is used."""
+    agent.use("ups")
+    agent.values["1.3.6.1.2.1.33.1.4.4.1.4.1"] = 95
+    agent.values["1.3.6.1.4.1.318.1.1.1.4.2.8.0"] = powernet
+    await _setup(hass, make_entry())
+    assert _state(hass, "sensor.ups_output_power") == "95"
